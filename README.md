@@ -1,15 +1,22 @@
 # Haloumi Demo
 
-This tarball contains the necessary ingredients for preparing a demo of extracting Keccak using Haloumi.
+This repository prepares a demo of extracting Keccak/SHA3 using Haloumi and
+Midnight `midnight-zk-stdlib-v3.0.0-rc.2` (`midnight-proofs 0.9.0-rc.2`).
 
 ## Setup
 
 Run the `prepare.sh` script to prepare the environment. This script will:
 
-1. Installs `cargo-haloumi`, the main CLI tool for running the extraction.
-2. Clone the `sha3-circuit` repo completely vanilla.
+1. Installs `cargo-haloumi` from [Haloumi PR #37](https://github.com/project-llzk/haloumi/pull/37) at commit `ad60af5`.
+2. Clones `sha3-circuit` at the commit used to create the patch.
 3. Apply a patch that adds the extraction harnesses and Haloumi's configuration.
-4. Run `direnv allow` to install the necessary dependencies.
+4. Runs `direnv allow` to install the necessary dependencies.
+
+The patch pins Midnight to the rc.2 release commit and Haloumi to PR #37's
+commit. The PR is required until its Midnight 0.9 changes are released.
+If an older `sha3-circuit` checkout already exists, move it aside before
+running `prepare.sh`; the script checks for the new patch and preserves that
+checkout.
 
 
 To check that everything builds properly, go to the `sha3-circuit` directory and run the following command:
@@ -20,7 +27,7 @@ RUST_LOG=info cargo haloumi --dry-run
 
 That command will build the extractor on the fly, applying the configuration.
 The `--dry-run` flag stops the tool right before extracting. To actually run the extractor,
-run the same command again but without the `--dry-run` flag.
+run `RUST_LOG=info cargo haloumi` from the same directory.
 
 Pass the `--help` flag for a complete list of CLI parameters.
 
@@ -28,7 +35,7 @@ Pass the `--help` flag for a complete list of CLI parameters.
 ## What's Happening While the Tool Runs
 
 1. The `sha3-circuit` crate is copied to a temporary workspace under `sha3-circuit/target/haloumi/.crates`.
-2. The tool looks for patchable dependencies (in this case, `midnight-proofs`) and applies the patches from the spec files defined in `sha3-circuit/.haloumi/specs`.
+2. The tool patches `midnight-proofs` with the Midnight 0.9 integration spec in `sha3-circuit/.haloumi/specs`.
 3. It injects a runner binary that loads all the harnesses and runs the extractor (similar in concept to `cargo test`).
 4. It compiles and executes the runner binary.
 5. The extractor inside the runner synthesizes the circuit defined in each harness and emits the IR.
@@ -36,19 +43,21 @@ Pass the `--help` flag for a complete list of CLI parameters.
 
 ### Outputs
 
-I don't think there'll be enough time to show the extractor running end to end, but for completeness, I'm describing it a bit here.
-
-With the current configuration, the extractor will generate the LLZK representation of each circuit. Then, to convert that LLZK to PCL, you'd have to use `llzk-opt` and `llzk-translate`. My plan is to automate that inside Haloumi's CLI.
+The extractor writes both LLZK and Picus output for all seven harnesses. To
+convert LLZK to PCL, use `llzk-opt` and `llzk-translate`.
 
 ## Stuff to Highlight Inside `sha3-circuit`
 
 ### `.haloumi/specs/midnight-proofs.toml`
 
-This is the configuration for integrating their Halo2 crate with Haloumi. The sales pitch is that the tool will apply those patches on the fly and that they no longer need to be manually added to their Halo2 crate.
+This integrates Midnight 0.9's Halo2 crate with Haloumi. The tool applies the
+spec on the fly, so the upstream crate needs no manual edits. The spec comes
+from Haloumi PR #37.
 
 ### `.haloumi/cfg.toml`
 
-This is the main configuration file. It should be good to go for the demo; there's no need to touch anything.
+This selects the extraction feature, backends, and the extractor runner from
+Haloumi PR #37.
 
 ### `src/sha3_256_gadget.rs` Lines 234–359
 
@@ -64,4 +73,4 @@ It also includes the gate callbacks (the `gate_callbacks` module), which every h
 det(acc[r+1]) → det(acc[r]) ∧ det(part[r+1])
 ```
 
-The pattern reads the cells off the gate's polynomial and fails if the polynomial has any other shape. `keccakf` gets 2,065 of these axioms, which replace about 550K lookup-based ones, and `keccakf` and `sha3/digest_1` both verify in Picus. Gate callbacks need Haloumi [PR #33](https://github.com/project-llzk/haloumi/pull/33); `prepare.sh` checks out that branch.
+The pattern reads the cells off the gate's polynomial and fails if the polynomial has any other shape. `keccakf` gets 2,065 of these axioms, which replace about 550K lookup-based ones. Gate callbacks were merged in Haloumi [PR #33](https://github.com/project-llzk/haloumi/pull/33). The rc.2 extraction produces Picus output; that output still needs independent verification.
